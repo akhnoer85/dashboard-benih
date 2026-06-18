@@ -84,9 +84,9 @@
     </div>
   </div>
 
-  <!-- Tabel -->
+  <!-- Tabel Ringkasan per Provinsi -->
   <h5 class="section-title"><i class="bi bi-table me-2"></i>Data Rinci per Provinsi</h5>
-  <div class="card card-main mb-5">
+  <div class="card card-main mb-4">
     <div class="card-body">
       <div class="mb-2 text-muted small">Filter komoditas:</div>
       <div class="d-flex flex-wrap gap-2 mb-3" id="tableFilterButtons"></div>
@@ -96,6 +96,34 @@
           <tbody id="tabelBody"></tbody>
         </table>
       </div>
+    </div>
+  </div>
+
+  <!-- Drill-down Wilayah -->
+  <h5 class="section-title"><i class="bi bi-diagram-3 me-2"></i>Eksplorasi Data per Wilayah</h5>
+  <div class="card card-main mb-5">
+    <div class="card-body">
+
+      <!-- Filter komoditas drill-down -->
+      <div class="mb-2 text-muted small">Filter komoditas:</div>
+      <div class="d-flex flex-wrap gap-2 mb-3" id="drillFilterButtons"></div>
+
+      <!-- Breadcrumb -->
+      <nav aria-label="breadcrumb" id="drillBreadcrumbNav">
+        <ol class="breadcrumb mb-3" id="drillBreadcrumb"></ol>
+      </nav>
+
+      <!-- Info level -->
+      <div id="drillLevelInfo" class="mb-2"></div>
+
+      <!-- Tabel drill-down -->
+      <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle" id="drillTable">
+          <thead id="drillHead"></thead>
+          <tbody id="drillBody"></tbody>
+        </table>
+      </div>
+
     </div>
   </div>
 

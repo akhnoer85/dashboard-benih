@@ -93,3 +93,54 @@ footer {
   border: 1px solid #ced4da;
   padding: 4px 10px;
 }
+
+/* Drill-down table */
+.drill-row-clickable {
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.drill-row-clickable:hover td {
+  background: #e8f5ee !important;
+}
+.drill-row-clickable td:first-child {
+  color: var(--hijau);
+  font-weight: 600;
+}
+.drill-row-clickable td:first-child::after {
+  content: ' ›';
+  opacity: 0.5;
+  font-size: 1.1em;
+}
+/* Last level (desa) — not clickable */
+.drill-row-leaf td:first-child::after { content: ''; }
+.drill-row-leaf td:first-child { color: inherit; font-weight: normal; cursor: default; }
+
+/* Breadcrumb drill */
+#drillBreadcrumb .breadcrumb-item a {
+  color: var(--hijau);
+  text-decoration: none;
+  font-weight: 600;
+}
+#drillBreadcrumb .breadcrumb-item a:hover { text-decoration: underline; }
+#drillBreadcrumb .breadcrumb-item.active { font-weight: 600; color: #333; }
+
+/* Level badge */
+.drill-level-badge {
+  display: inline-block;
+  padding: 3px 12px;
+  border-radius: 20px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+/* Komoditas tag mini */
+.kom-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 10px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  margin: 1px;
+  color: #fff;
+}

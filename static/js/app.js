@@ -25,9 +25,15 @@ let detailPoints = [];   // {komoditas, type, lat, lng, provinsi, kabupaten, kec
 let map, layerPerbenihan, layerKawasan;
 let chartBar, chartPie;
 let dtTable;
-let activeKomoditasMap = 'ALL';
+let activeKomoditasMap   = 'ALL';
 let activeKomoditasTable = 'KAKAO';
+let activeKomoditasDrill = 'ALL';
 let showPerbenihan = true;
+
+// Drill-down state
+const DRILL_LEVELS = ['provinsi','kabupaten','kecamatan','desa'];
+let drillLevel = 0;   // 0=provinsi,1=kabupaten,2=kecamatan,3=desa
+let drillPath  = {};  // {provinsi:'...', kabupaten:'...', kecamatan:'...'}
 let showKawasan = true;
 
 // =============================================
@@ -567,6 +573,187 @@ function renderTable(komKey) {
 }
 
 // =============================================
+// DRILL-DOWN WILAYAH
+// =============================================
+
+const DRILL_LABELS = {
+  provinsi:  { title: 'Provinsi',   icon: '🗺️',  badge: '#1a6b3a', next: 'kabupaten' },
+  kabupaten: { title: 'Kabupaten',  icon: '🏛️',  badge: '#0288d1', next: 'kecamatan' },
+  kecamatan: { title: 'Kecamatan', icon: '🏘️',  badge: '#f57c00', next: 'desa'      },
+  desa:      { title: 'Desa/Kelurahan', icon: '🏡', badge: '#7b1fa2', next: null     },
+};
+
+function getDrillData() {
+  // Use kawasan points for hierarchy (they have the richest location data)
+  let pts = detailPoints.filter(p => p.type === 'kawasan');
+  if (activeKomoditasDrill !== 'ALL') {
+    pts = pts.filter(p => p.komoditas === activeKomoditasDrill);
+  }
+  // Apply drill path filter
+  if (drillPath.provinsi)  pts = pts.filter(p => norm(p.provinsi)  === norm(drillPath.provinsi));
+  if (drillPath.kabupaten) pts = pts.filter(p => norm(p.kabupaten) === norm(drillPath.kabupaten));
+  if (drillPath.kecamatan) pts = pts.filter(p => norm(p.kecamatan) === norm(drillPath.kecamatan));
+  return pts;
+}
+
+function norm(s) { return String(s || '').trim().toUpperCase(); }
+
+function aggregateByLevel(pts, levelKey) {
+  const map = {};
+  for (const p of pts) {
+    const key = norm(p[levelKey]);
+    if (!key || key === '-' || key === '') continue;
+    if (!map[key]) {
+      map[key] = {
+        name:      String(p[levelKey] || '').trim(),
+        count:     0,
+        luas:      0,
+        komoditas: new Set(),
+      };
+    }
+    map[key].count++;
+    if (p.luas) map[key].luas += p.luas;
+    map[key].komoditas.add(p.komoditas);
+  }
+  // Convert to sorted array
+  return Object.values(map)
+    .filter(r => r.name)
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function renderDrillBreadcrumb() {
+  const ol = document.getElementById('drillBreadcrumb');
+  const levels = DRILL_LEVELS.slice(0, drillLevel + 1);
+  let html = `<li class="breadcrumb-item">
+    <a href="#" onclick="drillTo(-1);return false;">🇮🇩 Indonesia</a>
+  </li>`;
+  const pathKeys = ['provinsi','kabupaten','kecamatan'];
+  for (let i = 0; i < drillLevel; i++) {
+    const val = drillPath[pathKeys[i]];
+    if (!val) break;
+    if (i < drillLevel - 1) {
+      html += `<li class="breadcrumb-item">
+        <a href="#" onclick="drillTo(${i});return false;">${val}</a>
+      </li>`;
+    } else {
+      html += `<li class="breadcrumb-item active">${val}</li>`;
+    }
+  }
+  ol.innerHTML = html;
+}
+
+function renderDrillLevelInfo(count, total) {
+  const levelKey = DRILL_LEVELS[drillLevel];
+  const info     = DRILL_LABELS[levelKey];
+  const nextInfo = info.next ? DRILL_LABELS[info.next] : null;
+  document.getElementById('drillLevelInfo').innerHTML = `
+    <div class="d-flex align-items-center gap-3 flex-wrap mb-1">
+      <span class="drill-level-badge" style="background:${info.badge};color:#fff;">
+        ${info.icon} Level: ${info.title}
+      </span>
+      <span class="text-muted small">
+        <strong>${count}</strong> ${info.title.toLowerCase()} ditemukan
+        &nbsp;|&nbsp; Total kawasan: <strong>${fmtHA(total)}</strong>
+      </span>
+      ${nextInfo ? `<span class="text-muted small fst-italic">Klik baris untuk lihat ${nextInfo.title}</span>` : ''}
+    </div>`;
+}
+
+function renderDrillTable() {
+  const levelKey = DRILL_LEVELS[drillLevel];
+  const info     = DRILL_LABELS[levelKey];
+  const isLeaf   = !info.next;
+
+  const pts  = getDrillData();
+  const rows = aggregateByLevel(pts, levelKey);
+
+  // Total
+  const totalLuas = rows.reduce((s, r) => s + r.luas, 0);
+
+  renderDrillBreadcrumb();
+  renderDrillLevelInfo(rows.length, totalLuas);
+
+  // Head
+  document.getElementById('drillHead').innerHTML = `<tr>
+    <th>${info.icon} ${info.title}</th>
+    <th class="text-center">Titik Kawasan</th>
+    <th class="text-end">Total Luas (HA)</th>
+    <th>Komoditas</th>
+  </tr>`;
+
+  // Body
+  const rowClass = isLeaf ? 'drill-row-leaf' : 'drill-row-clickable';
+  const onClickAttr = isLeaf ? '' : `onclick="drillDown('${levelKey}', this)"`;
+
+  document.getElementById('drillBody').innerHTML = rows.length
+    ? rows.map(r => {
+        const komTags = [...r.komoditas].map(k => {
+          const kom = KOMODITAS.find(x => x.key === k);
+          return kom
+            ? `<span class="kom-tag" style="background:${kom.color};">${kom.label}</span>`
+            : '';
+        }).join('');
+        return `<tr class="${rowClass}" ${onClickAttr} data-name="${r.name.replace(/"/g,'&quot;')}">
+          <td>${r.name}</td>
+          <td class="text-center">${r.count.toLocaleString('id-ID')}</td>
+          <td class="text-end">${r.luas ? fmtHA(r.luas) : '-'}</td>
+          <td>${komTags}</td>
+        </tr>`;
+      }).join('')
+    : `<tr><td colspan="4" class="text-center text-muted py-4">Tidak ada data untuk filter ini.</td></tr>`;
+}
+
+// Called when clicking a row
+function drillDown(levelKey, trEl) {
+  const name = trEl.dataset.name;
+  const nextLevel = DRILL_LEVELS.indexOf(levelKey) + 1;
+  if (nextLevel >= DRILL_LEVELS.length) return;
+
+  drillPath[levelKey] = name;
+  drillLevel = nextLevel;
+  renderDrillTable();
+
+  // Scroll into view
+  document.getElementById('drillBreadcrumbNav').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// Called from breadcrumb — go back to level i (0-based path index, -1 = root)
+function drillTo(pathIdx) {
+  if (pathIdx < 0) {
+    // Root
+    drillLevel = 0;
+    drillPath  = {};
+  } else {
+    // pathIdx 0=stay at provinsi level showing kabupaten, etc.
+    drillLevel = pathIdx + 1;
+    const keys = ['provinsi','kabupaten','kecamatan'];
+    for (let i = pathIdx + 1; i < keys.length; i++) delete drillPath[keys[i]];
+  }
+  renderDrillTable();
+}
+
+function renderDrillFilterButtons() {
+  const container = document.getElementById('drillFilterButtons');
+  const allBtn = `<button class="btn btn-sm btn-komoditas ${activeKomoditasDrill==='ALL'?'active':''}"
+    style="background:#eee;color:#333;border-color:#ccc;" data-key="ALL">Semua Komoditas</button>`;
+  const komBtns = KOMODITAS.map(k => `
+    <button class="btn btn-sm btn-komoditas ${activeKomoditasDrill===k.key?'active':''}"
+            style="background:${k.color}22;color:${k.color};border-color:${k.color}55;"
+            data-key="${k.key}">${k.label}</button>`).join('');
+  container.innerHTML = allBtn + komBtns;
+  container.querySelectorAll('.btn-komoditas').forEach(btn => {
+    btn.addEventListener('click', () => {
+      container.querySelectorAll('.btn-komoditas').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      activeKomoditasDrill = btn.dataset.key;
+      drillLevel = 0;
+      drillPath  = {};
+      renderDrillTable();
+    });
+  });
+}
+
+// =============================================
 // LAST UPDATED
 // =============================================
 function setLastUpdated() {
@@ -613,6 +800,10 @@ async function init() {
     detailPoints = allPoints.flat();
 
     renderDetailMarkers();
+
+    // Drill-down
+    renderDrillFilterButtons();
+    renderDrillTable();
 
     // Hide loading
     document.getElementById('loadingOverlay').style.opacity = '0';
