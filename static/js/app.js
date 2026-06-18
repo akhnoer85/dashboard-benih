@@ -96,6 +96,28 @@ function fetchCSV(sheet) {
 }
 
 // =============================================
+// CACHE (localStorage, TTL 60 menit)
+// =============================================
+const CACHE_KEY = 'benih_detail_v2';
+const CACHE_TTL = 60 * 60 * 1000; // 1 jam
+
+function saveCache(points) {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), points }));
+  } catch(e) { /* quota exceeded — skip */ }
+}
+
+function loadCache() {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY);
+    if (!raw) return null;
+    const { ts, points } = JSON.parse(raw);
+    if (Date.now() - ts > CACHE_TTL) { localStorage.removeItem(CACHE_KEY); return null; }
+    return points;
+  } catch(e) { return null; }
+}
+
+// =============================================
 // PARSE REKAP_NASIONAL
 // =============================================
 function parseNasional(rows) {
@@ -800,22 +822,30 @@ async function init() {
         Memuat data koordinat wilayah...
       </td></tr>`;
 
-    // Update loading text
-    document.querySelector('#loadingOverlay .fw-semibold').textContent =
-      'Memuat titik koordinat detail...';
+    // Step 3: Load detail koordinat — cek cache dulu
+    const cached = loadCache();
+    if (cached) {
+      // Cache hit: langsung pakai, tidak perlu fetch
+      detailPoints = cached;
+      renderDetailMarkers();
+      renderDrillFilterButtons();
+      renderDrillTable();
+    } else {
+      // Cache miss: fetch semua sheet lalu simpan
+      document.querySelector('#loadingOverlay .fw-semibold').textContent =
+        'Memuat titik koordinat detail (pertama kali, ~10 detik)...';
 
-    // Step 3: Load detail koordinat dari semua sheet komoditas
-    const sheetFetches = KOMODITAS.map(k =>
-      fetchCSV(k.sheet).then(rows => parseDetailCoords(rows, k.key)).catch(() => [])
-    );
-    const allPoints = await Promise.all(sheetFetches);
-    detailPoints = allPoints.flat();
+      const sheetFetches = KOMODITAS.map(k =>
+        fetchCSV(k.sheet).then(rows => parseDetailCoords(rows, k.key)).catch(() => [])
+      );
+      const allPoints = await Promise.all(sheetFetches);
+      detailPoints = allPoints.flat();
+      saveCache(detailPoints);
 
-    renderDetailMarkers();
-
-    // Drill-down
-    renderDrillFilterButtons();
-    renderDrillTable();
+      renderDetailMarkers();
+      renderDrillFilterButtons();
+      renderDrillTable();
+    }
 
     // Hide loading
     document.getElementById('loadingOverlay').style.opacity = '0';
