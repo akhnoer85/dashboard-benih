@@ -788,6 +788,18 @@ async function init() {
     renderTableFilterButtons();
     renderTable(activeKomoditasTable);
 
+    // Drill-down: tampilkan filter segera, tabel loading
+    renderDrillFilterButtons();
+    document.getElementById('drillBreadcrumb').innerHTML =
+      `<li class="breadcrumb-item active">🇮🇩 Indonesia</li>`;
+    document.getElementById('drillLevelInfo').innerHTML = '';
+    document.getElementById('drillHead').innerHTML = '';
+    document.getElementById('drillBody').innerHTML =
+      `<tr><td colspan="4" class="text-center text-muted py-4">
+        <div class="spinner-border spinner-border-sm text-success me-2"></div>
+        Memuat data koordinat wilayah...
+      </td></tr>`;
+
     // Update loading text
     document.querySelector('#loadingOverlay .fw-semibold').textContent =
       'Memuat titik koordinat detail...';
