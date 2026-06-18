@@ -5,82 +5,64 @@ const SHEET_ID = '1ChOyNNf11ShtPyxOIoYKcPzc9G6dLSDa0oxYC30fe60';
 const csvUrl = (sheet) =>
   `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${sheet}`;
 
-// Komoditas config: nama, warna, ikon
+// Komoditas config
 const KOMODITAS = [
-  { key: 'KAKAO',        label: 'Kakao',        color: '#6d4c41', icon: 'bi-circle-fill' },
-  { key: 'KOPI',         label: 'Kopi',         color: '#795548', icon: 'bi-circle-fill' },
-  { key: 'JAMBU METE',   label: 'Jambu Mete',   color: '#f57c00', icon: 'bi-circle-fill' },
-  { key: 'PALA',         label: 'Pala',         color: '#388e3c', icon: 'bi-circle-fill' },
-  { key: 'LADA',         label: 'Lada',         color: '#7b1fa2', icon: 'bi-circle-fill' },
-  { key: 'KELAPA',       label: 'Kelapa',       color: '#0288d1', icon: 'bi-circle-fill' },
-  { key: 'TEBU',         label: 'Tebu',         color: '#fbc02d', icon: 'bi-circle-fill' },
+  { key: 'KAKAO',      label: 'Kakao',      color: '#6d4c41', sheet: 'Kakao'          },
+  { key: 'KOPI',       label: 'Kopi',       color: '#795548', sheet: 'Kopi'           },
+  { key: 'JAMBU METE', label: 'Jambu Mete', color: '#f57c00', sheet: 'jambu_mete'     },
+  { key: 'PALA',       label: 'Pala',       color: '#388e3c', sheet: 'Pala'           },
+  { key: 'LADA',       label: 'Lada',       color: '#7b1fa2', sheet: 'Lada'           },
+  { key: 'KELAPA',     label: 'Kelapa',     color: '#0288d1', sheet: 'Kelapa'         },
+  { key: 'TEBU',       label: 'Tebu',       color: '#fbc02d', sheet: 'TEBU_OB_dan_KBD'},
 ];
-
-// Koordinat provinsi Indonesia
-const PROV_COORDS = {
-  'ACEH': [4.695, 96.749],
-  'BALI': [-8.340, 115.092],
-  'BANTEN': [-6.405, 106.064],
-  'BENGKULU': [-3.577, 102.346],
-  'DAERAH ISTIMEWA YOGYAKARTA': [-7.875, 110.426],
-  'GORONTALO': [0.543, 123.056],
-  'JAMBI': [-1.610, 103.613],
-  'JAWA BARAT': [-7.090, 107.668],
-  'JAWA TENGAH': [-7.150, 110.140],
-  'JAWA TIMUR': [-7.536, 112.238],
-  'KALIMANTAN BARAT': [0.253, 109.341],
-  'KALIMANTAN SELATAN': [-3.092, 115.283],
-  'KALIMANTAN TENGAH': [-1.681, 113.382],
-  'KALIMANTAN TIMUR': [0.538, 116.419],
-  'KALIMANTAN UTARA': [3.007, 116.041],
-  'KEPULAUAN BANGKA BELITUNG': [-2.741, 106.440],
-  'KEPULAUAN RIAU': [3.945, 108.142],
-  'LAMPUNG': [-4.558, 105.406],
-  'MALUKU': [-3.238, 130.145],
-  'MALUKU UTARA': [1.570, 127.808],
-  'NUSA TENGGARA BARAT': [-8.652, 117.361],
-  'NUSA TENGGARA TIMUR': [-8.657, 121.079],
-  'PAPUA': [-4.269, 138.080],
-  'PAPUA BARAT': [-1.336, 133.174],
-  'RIAU': [0.293, 101.706],
-  'SULAWESI BARAT': [-2.844, 119.232],
-  'SULAWESI SELATAN': [-3.668, 119.974],
-  'SULAWESI TENGAH': [-1.430, 121.445],
-  'SULAWESI TENGGARA': [-4.144, 122.174],
-  'SULAWESI UTARA': [1.493, 124.846],
-  'SUMATERA BARAT': [-0.939, 100.319],
-  'SUMATERA SELATAN': [-3.319, 103.914],
-  'SUMATERA UTARA': [2.115, 99.545],
-  'DKI JAKARTA': [-6.200, 106.816],
-};
 
 // =============================================
 // STATE
 // =============================================
 let nasionalData = [];
 let provData = [];
-let map, markersLayer;
+let detailPoints = [];   // {komoditas, type, lat, lng, provinsi, kabupaten, kecamatan, desa, luas}
+let map, layerPerbenihan, layerKawasan;
 let chartBar, chartPie;
 let dtTable;
-let activeKomoditasMap = 'KAKAO';
+let activeKomoditasMap = 'ALL';
 let activeKomoditasTable = 'KAKAO';
+let showPerbenihan = true;
+let showKawasan = true;
 
 // =============================================
 // UTILITIES
 // =============================================
 function parseNum(str) {
   if (!str) return 0;
-  // Indonesian format: dot = thousands separator, comma = decimal
-  // e.g. "139.535.000" → 139535000, "236.360,00" → 236360.00, "44,54" → 44.54
+  // Indonesian format: dot=thousands, comma=decimal
   const s = String(str).trim().replace(/\./g, '').replace(',', '.');
   return parseFloat(s) || 0;
+}
+
+function parseCoord(str) {
+  if (!str || String(str).trim() === '') return null;
+  const s = String(str).trim().replace(/\s+/g, ' ');
+  // Format: "lat, lng" or "lat lng" or "-6.886944, 113.077500"
+  const parts = s.split(/[,\s]+/).filter(Boolean);
+  if (parts.length >= 2) {
+    const lat = parseFloat(parts[0]);
+    const lng = parseFloat(parts[1]);
+    if (!isNaN(lat) && !isNaN(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+      // Sanity check: Indonesia bounds
+      if (lat >= -12 && lat <= 8 && lng >= 94 && lng <= 142) {
+        return [lat, lng];
+      }
+    }
+  }
+  return null;
 }
 
 function fmt(n) {
   if (!n && n !== 0) return '-';
   if (n >= 1_000_000_000) return (n / 1_000_000_000).toFixed(2) + ' M';
-  if (n >= 1_000_000) return (n / 1_000_000).toFixed(2) + ' Jt';
-  if (n >= 1_000) return (n / 1_000).toFixed(1) + ' Rb';
+  if (n >= 1_000_000)     return (n / 1_000_000).toFixed(2) + ' Jt';
+  if (n >= 1_000)         return (n / 1_000).toFixed(1) + ' Rb';
   return n.toLocaleString('id-ID');
 }
 
@@ -117,17 +99,14 @@ function parseNasional(rows) {
   for (const row of rows) {
     const nama = String(row[2] || '').trim().toUpperCase();
     if (komoditasNames.some(k => nama.includes(k))) {
-      const volKontrak = parseNum(row[3]);
+      const volKontrak   = parseNum(row[3]);
       const sudahTanamBtg = parseNum(row[6]);
-      const kawasanHA = parseNum(row[5]);
+      const kawasanHA    = parseNum(row[5]);
       const sudahTanamHA = parseNum(row[8]);
-      const targetMei = parseNum(row[9]);
-      const targetJuni = parseNum(row[10]);
-
-      // Normalize key
+      const targetMei    = parseNum(row[9]);
+      const targetJuni   = parseNum(row[10]);
       let key = nama.includes('TEBU') ? 'TEBU' : nama;
       if (nama.includes('JAMBU')) key = 'JAMBU METE';
-
       result.push({ nama, key, volKontrak, sudahTanamBtg, kawasanHA, sudahTanamHA, targetMei, targetJuni });
     }
   }
@@ -137,16 +116,6 @@ function parseNasional(rows) {
 // =============================================
 // PARSE REKAP_PER_PROV
 // =============================================
-// Column mapping (0-indexed, after multi-row headers):
-// Col 1: Provinsi
-// Kakao:     vol=2,  salur=3,  kawasan=4
-// Jambu Mete:vol=8,  salur=9,  kawasan=10
-// Pala:      vol=14, salur=15, kawasan=16
-// Lada:      vol=20, salur=21, kawasan=22
-// Kopi:      vol=26, salur=27, kawasan=28
-// Kelapa:    vol=32, salur=33, kawasan=34
-// Tebu:      vol=38, salur=39, kawasan=40
-
 const PROV_COLS = {
   'KAKAO':      { vol: 2,  salur: 3,  kawasan: 4  },
   'JAMBU METE': { vol: 8,  salur: 9,  kawasan: 10 },
@@ -159,7 +128,6 @@ const PROV_COLS = {
 
 function parseProv(rows) {
   const result = [];
-  // Find data rows: col[1] should be a province name (non-empty, not a header keyword)
   const skipWords = ['provinsi','no','komoditi','volume','total','jumlah','kawasan','salur',
                      'benih','kontrak','satuan','keterangan','realisasi','target'];
   for (const row of rows) {
@@ -167,7 +135,6 @@ function parseProv(rows) {
     if (!provName || provName.length < 3) continue;
     if (skipWords.some(w => provName.toLowerCase().includes(w))) continue;
     if (/^\d+$/.test(provName)) continue;
-
     const entry = { provinsi: provName };
     for (const [kom, cols] of Object.entries(PROV_COLS)) {
       entry[kom] = {
@@ -176,11 +143,87 @@ function parseProv(rows) {
         kawasan: parseNum(row[cols.kawasan]),
       };
     }
-    // Only add if at least one komoditas has data
     const hasData = Object.values(entry).some(v => typeof v === 'object' && (v.vol || v.kawasan));
     if (hasData) result.push(entry);
   }
   return result;
+}
+
+// =============================================
+// PARSE DETAIL KOORDINAT dari sheet komoditas
+// =============================================
+function parseDetailCoords(rows, komoditasKey) {
+  if (!rows || rows.length < 2) return [];
+
+  // Row 0 = header, find column indices by name
+  const headers = rows[0].map(h => String(h).trim().toLowerCase());
+
+  const iKoordPerbenihan = headers.indexOf('titik_koordinat_perbenihan');
+  const iKoordKawasan    = headers.indexOf('titik_koordinat_kawasan');
+  const iProvPerbenihan  = headers.indexOf('provinsi_perbenihan');
+  const iKabPerbenihan   = headers.indexOf('kabupaten_perbenihan');
+  const iKecPerbenihan   = headers.indexOf('kecamatan_perbenihan');
+  const iDesaPerbenihan  = headers.indexOf('desa_perbenihan');
+  const iProvKawasan     = headers.indexOf('provinsi_kawasan');
+  const iKabKawasan      = headers.indexOf('kabupaten_kawasan');
+  const iKecKawasan      = headers.indexOf('kecamatan_kawasan');
+  const iDesaKawasan     = headers.indexOf('desa_kawasan');
+  const iLuasKawasan     = headers.indexOf('cpcl_kawasan_ha');
+  const iJenis           = headers.indexOf('jenis_komoditas');
+  const iNamaPenyedia    = headers.indexOf('nama_penyedia');
+
+  // Fallback: col R=17, col AI=34
+  const colPerbenihan = iKoordPerbenihan >= 0 ? iKoordPerbenihan : 17;
+  const colKawasan    = iKoordKawasan >= 0    ? iKoordKawasan    : 35;
+
+  const seenPerbenihan = new Set();
+  const points = [];
+
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    const jenis = iJenis >= 0 ? String(row[iJenis] || '').trim() : '';
+
+    // --- Titik Perbenihan ---
+    const coordsP = parseCoord(row[colPerbenihan]);
+    if (coordsP) {
+      const key = coordsP.join(',');
+      if (!seenPerbenihan.has(key)) {
+        seenPerbenihan.add(key);
+        points.push({
+          komoditas:  komoditasKey,
+          jenis,
+          type:       'perbenihan',
+          lat:        coordsP[0],
+          lng:        coordsP[1],
+          provinsi:   iProvPerbenihan  >= 0 ? String(row[iProvPerbenihan]  || '').trim() : '',
+          kabupaten:  iKabPerbenihan   >= 0 ? String(row[iKabPerbenihan]   || '').trim() : '',
+          kecamatan:  iKecPerbenihan   >= 0 ? String(row[iKecPerbenihan]   || '').trim() : '',
+          desa:       iDesaPerbenihan  >= 0 ? String(row[iDesaPerbenihan]  || '').trim() : '',
+          penyedia:   iNamaPenyedia    >= 0 ? String(row[iNamaPenyedia]    || '').trim() : '',
+          luas:       0,
+        });
+      }
+    }
+
+    // --- Titik Kawasan ---
+    const coordsK = parseCoord(row[colKawasan]);
+    if (coordsK) {
+      points.push({
+        komoditas:  komoditasKey,
+        jenis,
+        type:       'kawasan',
+        lat:        coordsK[0],
+        lng:        coordsK[1],
+        provinsi:   iProvKawasan  >= 0 ? String(row[iProvKawasan]  || '').trim() : '',
+        kabupaten:  iKabKawasan   >= 0 ? String(row[iKabKawasan]   || '').trim() : '',
+        kecamatan:  iKecKawasan   >= 0 ? String(row[iKecKawasan]   || '').trim() : '',
+        desa:       iDesaKawasan  >= 0 ? String(row[iDesaKawasan]  || '').trim() : '',
+        penyedia:   '',
+        luas:       iLuasKawasan  >= 0 ? parseNum(row[iLuasKawasan]) : 0,
+      });
+    }
+  }
+  return points;
 }
 
 // =============================================
@@ -194,24 +237,21 @@ function renderStatCards() {
     'KAKAO':'#fff8f5','KOPI':'#f9f6f3','JAMBU METE':'#fff8ee',
     'PALA':'#f2fbf4','LADA':'#faf5ff','KELAPA':'#f0f8ff','TEBU':'#fffbee'
   };
-
-  // Group TEBU entries
   const grouped = {};
   for (const d of nasionalData) {
     const k = d.key;
     if (!grouped[k]) grouped[k] = { ...d, volKontrak: 0, sudahTanamBtg: 0, kawasanHA: 0, sudahTanamHA: 0 };
-    grouped[k].volKontrak += d.volKontrak;
+    grouped[k].volKontrak    += d.volKontrak;
     grouped[k].sudahTanamBtg += d.sudahTanamBtg;
-    grouped[k].kawasanHA += d.kawasanHA;
-    grouped[k].sudahTanamHA += d.sudahTanamHA;
+    grouped[k].kawasanHA     += d.kawasanHA;
+    grouped[k].sudahTanamHA  += d.sudahTanamHA;
   }
-
   let html = '';
   for (const [key, d] of Object.entries(grouped)) {
     const pct = d.kawasanHA > 0 ? Math.min((d.sudahTanamHA / d.kawasanHA * 100), 999) : 0;
     const color = getKomoditasColor(key);
-    const bg = bgColors[key] || '#fff';
-    const kom = KOMODITAS.find(x => x.key === key);
+    const bg    = bgColors[key] || '#fff';
+    const kom   = KOMODITAS.find(x => x.key === key);
     const label = kom ? kom.label : key;
     html += `
     <div class="col-sm-6 col-md-4 col-xl-3">
@@ -223,14 +263,10 @@ function renderStatCards() {
             <div class="text-muted small">Kawasan: <strong>${fmtHA(d.kawasanHA)}</strong></div>
           </div>
         </div>
-        <div class="small mb-1">
-          <span class="text-muted">Kontrak:</span> <strong>${fmt(d.volKontrak)}</strong> btg/mata
-        </div>
-        <div class="small mb-2">
-          <span class="text-muted">Sudah Tanam:</span> <strong>${fmtHA(d.sudahTanamHA)}</strong>
-        </div>
+        <div class="small mb-1"><span class="text-muted">Kontrak:</span> <strong>${fmt(d.volKontrak)}</strong> btg/mata</div>
+        <div class="small mb-2"><span class="text-muted">Sudah Tanam:</span> <strong>${fmtHA(d.sudahTanamHA)}</strong></div>
         <div class="progress" style="height:10px;">
-          <div class="progress-bar ${pct > 100 ? 'progress-bar-over' : 'progress-bar-custom'}"
+          <div class="${pct > 100 ? 'progress-bar-over' : 'progress-bar-custom'} progress-bar"
                style="width:${Math.min(pct,100)}%;" title="${pct.toFixed(1)}%"></div>
         </div>
         <div class="text-end small mt-1" style="color:${color}; font-weight:600;">${pct.toFixed(1)}%</div>
@@ -244,25 +280,21 @@ function renderStatCards() {
 // RENDER CHARTS
 // =============================================
 function renderCharts() {
-  // Group & aggregate nasional
   const grouped = {};
   for (const d of nasionalData) {
     const k = d.key;
     if (!grouped[k]) grouped[k] = { vol: 0, tanam: 0, kawasan: 0 };
-    grouped[k].vol += d.volKontrak;
-    grouped[k].tanam += d.sudahTanamBtg;
+    grouped[k].vol     += d.volKontrak;
+    grouped[k].tanam   += d.sudahTanamBtg;
     grouped[k].kawasan += d.kawasanHA;
   }
-
-  const labels = KOMODITAS.map(k => k.label);
-  const keys   = KOMODITAS.map(k => k.key);
-  const colors = KOMODITAS.map(k => k.color);
-
-  const volData   = keys.map(k => grouped[k]?.vol    || 0);
+  const labels  = KOMODITAS.map(k => k.label);
+  const keys    = KOMODITAS.map(k => k.key);
+  const colors  = KOMODITAS.map(k => k.color);
+  const volData = keys.map(k => grouped[k]?.vol    || 0);
   const tanamData = keys.map(k => grouped[k]?.tanam  || 0);
-  const kawData   = keys.map(k => grouped[k]?.kawasan || 0);
+  const kawData = keys.map(k => grouped[k]?.kawasan || 0);
 
-  // Bar chart
   const ctxBar = document.getElementById('chartBar').getContext('2d');
   if (chartBar) chartBar.destroy();
   chartBar = new Chart(ctxBar, {
@@ -270,68 +302,27 @@ function renderCharts() {
     data: {
       labels,
       datasets: [
-        {
-          label: 'Volume Kontrak',
-          data: volData,
-          backgroundColor: colors.map(c => c + 'aa'),
-          borderColor: colors,
-          borderWidth: 2,
-          borderRadius: 6,
-        },
-        {
-          label: 'Sudah Tanam',
-          data: tanamData,
-          backgroundColor: colors.map(c => c + '55'),
-          borderColor: colors,
-          borderWidth: 2,
-          borderRadius: 6,
-          borderDash: [5,3],
-        }
+        { label: 'Volume Kontrak', data: volData,   backgroundColor: colors.map(c => c+'aa'), borderColor: colors, borderWidth: 2, borderRadius: 6 },
+        { label: 'Sudah Tanam',    data: tanamData, backgroundColor: colors.map(c => c+'44'), borderColor: colors, borderWidth: 2, borderRadius: 6 }
       ]
     },
     options: {
       responsive: true,
-      plugins: {
-        legend: { position: 'top' },
-        tooltip: {
-          callbacks: {
-            label: (ctx) => ` ${ctx.dataset.label}: ${fmt(ctx.parsed.y)}`
-          }
-        }
-      },
-      scales: {
-        y: {
-          ticks: {
-            callback: (v) => fmt(v)
-          }
-        }
-      }
+      plugins: { legend: { position: 'top' }, tooltip: { callbacks: { label: ctx => ` ${ctx.dataset.label}: ${fmt(ctx.parsed.y)}` } } },
+      scales: { y: { ticks: { callback: v => fmt(v) } } }
     }
   });
 
-  // Pie chart
   const ctxPie = document.getElementById('chartPie').getContext('2d');
   if (chartPie) chartPie.destroy();
   chartPie = new Chart(ctxPie, {
     type: 'doughnut',
-    data: {
-      labels,
-      datasets: [{
-        data: kawData,
-        backgroundColor: colors,
-        borderWidth: 2,
-        borderColor: '#fff',
-      }]
-    },
+    data: { labels, datasets: [{ data: kawData, backgroundColor: colors, borderWidth: 2, borderColor: '#fff' }] },
     options: {
       responsive: true,
       plugins: {
         legend: { position: 'right', labels: { boxWidth: 14, font: { size: 11 } } },
-        tooltip: {
-          callbacks: {
-            label: (ctx) => ` ${ctx.label}: ${fmtHA(ctx.parsed)}`
-          }
-        }
+        tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${fmtHA(ctx.parsed)}` } }
       }
     }
   });
@@ -349,13 +340,12 @@ function renderProgress() {
     grouped[k].kawasan += d.kawasanHA;
     grouped[k].tanam   += d.sudahTanamHA;
   }
-
   let html = '';
   for (const kom of KOMODITAS) {
     const d = grouped[kom.key] || { kawasan: 0, tanam: 0 };
-    const pct = d.kawasan > 0 ? (d.tanam / d.kawasan * 100) : 0;
+    const pct     = d.kawasan > 0 ? (d.tanam / d.kawasan * 100) : 0;
     const pctCapped = Math.min(pct, 100);
-    const isOver = pct > 100;
+    const isOver  = pct > 100;
     html += `
     <div class="mb-3">
       <div class="d-flex justify-content-between align-items-center mb-1">
@@ -366,8 +356,7 @@ function renderProgress() {
         </span>
       </div>
       <div class="progress">
-        <div class="${isOver ? 'progress-bar-over' : 'progress-bar-custom'} progress-bar"
-             style="width:${pctCapped}%;"></div>
+        <div class="${isOver?'progress-bar-over':'progress-bar-custom'} progress-bar" style="width:${pctCapped}%;"></div>
       </div>
     </div>`;
   }
@@ -375,86 +364,168 @@ function renderProgress() {
 }
 
 // =============================================
-// LEAFLET MAP
+// LEAFLET MAP — DETAIL TITIK KOORDINAT
 // =============================================
 function initMap() {
   map = L.map('map').setView([-2.5, 118], 5);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '© OpenStreetMap contributors',
-    maxZoom: 18
+    maxZoom: 19
   }).addTo(map);
-  markersLayer = L.layerGroup().addTo(map);
-  renderMapMarkers();
+
+  layerPerbenihan = L.layerGroup().addTo(map);
+  layerKawasan    = L.layerGroup().addTo(map);
+
+  renderDetailMarkers();
 }
 
-function renderMapMarkers() {
-  markersLayer.clearLayers();
-  const kom = PROV_COLS[activeKomoditasMap] ? activeKomoditasMap : 'KAKAO';
-  const cols = PROV_COLS[kom];
+function makeIcon(color, shape) {
+  // shape: 'circle' (perbenihan) or 'diamond' (kawasan)
+  const svg = shape === 'perbenihan'
+    ? `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+         <circle cx="8" cy="8" r="6" fill="${color}" stroke="white" stroke-width="2"/>
+       </svg>`
+    : `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+         <polygon points="8,1 15,8 8,15 1,8" fill="${color}" stroke="white" stroke-width="2"/>
+       </svg>`;
+  return L.divIcon({
+    html: svg,
+    className: '',
+    iconSize: [16, 16],
+    iconAnchor: [8, 8],
+  });
+}
 
-  for (const prov of provData) {
-    const coords = findCoords(prov.provinsi);
-    if (!coords) continue;
-    const d = prov[kom] || { kawasan: 0, salur: 0 };
-    if (!d.kawasan && !d.vol) continue;
+function renderDetailMarkers() {
+  layerPerbenihan.clearLayers();
+  layerKawasan.clearLayers();
 
-    const radius = Math.max(8, Math.min(35, Math.sqrt(d.kawasan) * 0.6));
-    const color = getKomoditasColor(kom);
+  let pts = detailPoints;
+  if (activeKomoditasMap !== 'ALL') {
+    pts = pts.filter(p => p.komoditas === activeKomoditasMap);
+  }
 
-    const circle = L.circleMarker(coords, {
-      radius,
-      fillColor: color,
-      color: '#fff',
-      weight: 2,
-      opacity: 1,
-      fillOpacity: 0.75,
-    });
+  for (const pt of pts) {
+    if (!pt.lat || !pt.lng) continue;
+    const color = getKomoditasColor(pt.komoditas);
+    const kom   = KOMODITAS.find(x => x.key === pt.komoditas);
+    const komLabel = kom ? kom.label : pt.komoditas;
 
-    const popupContent = `
-      <div style="min-width:200px;">
+    const popup = `
+      <div style="min-width:220px; font-size:0.85rem;">
         <div style="background:${color};color:#fff;padding:6px 10px;border-radius:6px 6px 0 0;font-weight:700;">
-          ${prov.provinsi}
+          ${pt.type === 'perbenihan' ? '🌱 Perbenihan' : '🌳 Kawasan'} — ${komLabel}
+          ${pt.jenis ? `<span style="font-size:0.75rem;opacity:0.85"> (${pt.jenis})</span>` : ''}
         </div>
-        <div style="padding:8px 10px;font-size:0.85rem;">
-          <b>Komoditas:</b> ${activeKomoditasMap}<br/>
-          <b>Volume Kontrak:</b> ${fmt(d.vol)} btg/mata<br/>
-          <b>Salur Benih:</b> ${fmt(d.salur)} btg/mata<br/>
-          <b>Kawasan:</b> ${fmtHA(d.kawasan)}
+        <div style="padding:8px 10px; line-height:1.7;">
+          ${pt.provinsi  ? `<b>Provinsi:</b> ${pt.provinsi}<br/>`  : ''}
+          ${pt.kabupaten ? `<b>Kab/Kota:</b> ${pt.kabupaten}<br/>` : ''}
+          ${pt.kecamatan ? `<b>Kecamatan:</b> ${pt.kecamatan}<br/>`: ''}
+          ${pt.desa      ? `<b>Desa:</b> ${pt.desa}<br/>`          : ''}
+          ${pt.penyedia  ? `<b>Penyedia:</b> ${pt.penyedia}<br/>`  : ''}
+          ${pt.luas      ? `<b>Luas:</b> ${fmtHA(pt.luas)}<br/>`   : ''}
+          <b>Koordinat:</b> ${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}
         </div>
       </div>`;
 
-    circle.bindPopup(popupContent);
-    circle.addTo(markersLayer);
+    const marker = L.marker([pt.lat, pt.lng], { icon: makeIcon(color, pt.type) })
+                    .bindPopup(popup, { maxWidth: 280 });
+
+    if (pt.type === 'perbenihan') {
+      layerPerbenihan.addLayer(marker);
+    } else {
+      layerKawasan.addLayer(marker);
+    }
   }
+
+  // Update counter badges
+  updateLayerCounts();
 }
 
-function findCoords(provName) {
-  // Exact match first
-  if (PROV_COORDS[provName]) return PROV_COORDS[provName];
-  // Partial match
-  for (const [key, coords] of Object.entries(PROV_COORDS)) {
-    if (provName.includes(key) || key.includes(provName)) return coords;
-  }
-  return null;
+function updateLayerCounts() {
+  let pts = detailPoints;
+  if (activeKomoditasMap !== 'ALL') pts = pts.filter(p => p.komoditas === activeKomoditasMap);
+  const cP = pts.filter(p => p.type === 'perbenihan').length;
+  const cK = pts.filter(p => p.type === 'kawasan').length;
+  const elP = document.getElementById('countPerbenihan');
+  const elK = document.getElementById('countKawasan');
+  if (elP) elP.textContent = cP.toLocaleString('id-ID');
+  if (elK) elK.textContent = cK.toLocaleString('id-ID');
 }
 
 // =============================================
-// FILTER BUTTONS
+// FILTER & LAYER CONTROLS (MAP)
 // =============================================
-function renderFilterButtons(containerId, activeKey, onClick) {
-  const container = document.getElementById(containerId);
-  container.innerHTML = KOMODITAS.map(k => `
-    <button class="btn btn-sm btn-komoditas ${activeKey === k.key ? 'active' : ''}"
-            style="background:${k.color}22; color:${k.color}; border-color:${k.color}55;"
-            data-key="${k.key}">
-      ${k.label}
-    </button>`
-  ).join('');
+function renderMapControls() {
+  const container = document.getElementById('mapFilterButtons');
+
+  // Komoditas filter
+  const allBtn = `<button class="btn btn-sm btn-komoditas ${activeKomoditasMap==='ALL'?'active':''}"
+    style="background:#eee;color:#333;border-color:#ccc;" data-key="ALL">Semua</button>`;
+  const komBtns = KOMODITAS.map(k => `
+    <button class="btn btn-sm btn-komoditas ${activeKomoditasMap===k.key?'active':''}"
+            style="background:${k.color}22;color:${k.color};border-color:${k.color}55;"
+            data-key="${k.key}">${k.label}</button>`).join('');
+
+  // Layer toggle
+  const layerBtns = `
+    <div class="ms-auto d-flex gap-2 align-items-center flex-wrap">
+      <button id="btnPerbenihan" onclick="toggleLayer('perbenihan')"
+        class="btn btn-sm ${showPerbenihan?'btn-success':'btn-outline-success'}">
+        🌱 Perbenihan <span class="badge bg-light text-dark ms-1" id="countPerbenihan">-</span>
+      </button>
+      <button id="btnKawasan" onclick="toggleLayer('kawasan')"
+        class="btn btn-sm ${showKawasan?'btn-warning':'btn-outline-warning'}" style="color:#333;">
+        🌳 Kawasan <span class="badge bg-light text-dark ms-1" id="countKawasan">-</span>
+      </button>
+    </div>`;
+
+  container.innerHTML = `<div class="d-flex flex-wrap gap-2 w-100 align-items-center">
+    ${allBtn}${komBtns}${layerBtns}
+  </div>`;
+
   container.querySelectorAll('.btn-komoditas').forEach(btn => {
     btn.addEventListener('click', () => {
       container.querySelectorAll('.btn-komoditas').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      onClick(btn.dataset.key);
+      activeKomoditasMap = btn.dataset.key;
+      renderDetailMarkers();
+    });
+  });
+}
+
+function toggleLayer(type) {
+  if (type === 'perbenihan') {
+    showPerbenihan = !showPerbenihan;
+    if (showPerbenihan) map.addLayer(layerPerbenihan);
+    else                map.removeLayer(layerPerbenihan);
+    document.getElementById('btnPerbenihan').className =
+      `btn btn-sm ${showPerbenihan?'btn-success':'btn-outline-success'}`;
+  } else {
+    showKawasan = !showKawasan;
+    if (showKawasan) map.addLayer(layerKawasan);
+    else             map.removeLayer(layerKawasan);
+    document.getElementById('btnKawasan').className =
+      `btn btn-sm ${showKawasan?'btn-warning':'btn-outline-warning'}`;
+    document.getElementById('btnKawasan').style.color = '#333';
+  }
+}
+
+// =============================================
+// TABLE FILTER BUTTONS
+// =============================================
+function renderTableFilterButtons() {
+  const container = document.getElementById('tableFilterButtons');
+  container.innerHTML = KOMODITAS.map(k => `
+    <button class="btn btn-sm btn-komoditas ${activeKomoditasTable===k.key?'active':''}"
+            style="background:${k.color}22;color:${k.color};border-color:${k.color}55;"
+            data-key="${k.key}">${k.label}</button>`).join('');
+  container.querySelectorAll('.btn-komoditas').forEach(btn => {
+    btn.addEventListener('click', () => {
+      container.querySelectorAll('.btn-komoditas').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      activeKomoditasTable = btn.dataset.key;
+      renderTable(btn.dataset.key);
     });
   });
 }
@@ -464,44 +535,33 @@ function renderFilterButtons(containerId, activeKey, onClick) {
 // =============================================
 function renderTable(komKey) {
   const thead = document.getElementById('tabelHead');
-  const tbody = document.getElementById('tabelBody');
-
   thead.innerHTML = `<tr>
-    <th>No</th>
-    <th>Provinsi</th>
-    <th>Volume Kontrak</th>
-    <th>Salur Benih</th>
-    <th>Kawasan (HA)</th>
-    <th>Progress</th>
+    <th>No</th><th>Provinsi</th><th>Volume Kontrak</th>
+    <th>Salur Benih</th><th>Kawasan (HA)</th><th>Progress</th>
   </tr>`;
 
   const rows = provData.map((p, i) => {
-    const d = p[komKey] || { vol: 0, salur: 0, kawasan: 0 };
+    const d   = p[komKey] || { vol: 0, salur: 0, kawasan: 0 };
     const pct = d.vol > 0 ? Math.min((d.salur / d.vol) * 100, 100) : 0;
     return [
-      i + 1,
-      p.provinsi,
-      d.vol ? fmt(d.vol) : '-',
+      i + 1, p.provinsi,
+      d.vol   ? fmt(d.vol)   : '-',
       d.salur ? fmt(d.salur) : '-',
       d.kawasan ? fmtHA(d.kawasan) : '-',
-      `<div class="progress" style="height:14px; min-width:80px;">
+      `<div class="progress" style="height:14px;min-width:80px;">
         <div class="progress-bar-custom progress-bar" style="width:${pct}%;">${pct.toFixed(0)}%</div>
       </div>`
     ];
   });
 
-  // Destroy existing DataTable
   if ($.fn.DataTable.isDataTable('#tabelProvinsi')) {
     $('#tabelProvinsi').DataTable().destroy();
   }
-
-  tbody.innerHTML = rows.map(r => `<tr>${r.map((c,i) => `<td>${c}</td>`).join('')}</tr>`).join('');
-
+  const tbody = document.getElementById('tabelBody');
+  tbody.innerHTML = rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('');
   dtTable = $('#tabelProvinsi').DataTable({
     pageLength: 15,
-    language: {
-      url: 'https://cdn.datatables.net/plug-ins/1.13.6/i18n/id.json'
-    },
+    language: { url: 'https://cdn.datatables.net/plug-ins/1.13.6/i18n/id.json' },
     columnDefs: [{ orderable: false, targets: [5] }],
   });
 }
@@ -511,11 +571,10 @@ function renderTable(komKey) {
 // =============================================
 function setLastUpdated() {
   const now = new Date();
-  const str = now.toLocaleString('id-ID', {
-    day: '2-digit', month: 'long', year: 'numeric',
-    hour: '2-digit', minute: '2-digit'
-  });
-  document.getElementById('lastUpdated').textContent = 'Diperbarui: ' + str;
+  document.getElementById('lastUpdated').textContent =
+    'Diperbarui: ' + now.toLocaleString('id-ID', {
+      day:'2-digit', month:'long', year:'numeric', hour:'2-digit', minute:'2-digit'
+    });
 }
 
 // =============================================
@@ -523,45 +582,49 @@ function setLastUpdated() {
 // =============================================
 async function init() {
   try {
+    // Step 1: Load ringkasan nasional + per provinsi
     const [rowsNasional, rowsProv] = await Promise.all([
       fetchCSV('REKAP_NASIONAL'),
       fetchCSV('REKAP_PER_PROV'),
     ]);
-
     nasionalData = parseNasional(rowsNasional);
     provData     = parseProv(rowsProv);
 
     renderStatCards();
     renderCharts();
     renderProgress();
-    initMap();
     setLastUpdated();
 
-    // Map filter buttons
-    renderFilterButtons('mapFilterButtons', activeKomoditasMap, (key) => {
-      activeKomoditasMap = key;
-      renderMapMarkers();
-    });
-
-    // Table filter buttons
-    renderFilterButtons('tableFilterButtons', activeKomoditasTable, (key) => {
-      activeKomoditasTable = key;
-      renderTable(key);
-    });
-
+    // Step 2: Render map & table (pakai data provinsi dulu)
+    initMap();
+    renderMapControls();
+    renderTableFilterButtons();
     renderTable(activeKomoditasTable);
+
+    // Update loading text
+    document.querySelector('#loadingOverlay .fw-semibold').textContent =
+      'Memuat titik koordinat detail...';
+
+    // Step 3: Load detail koordinat dari semua sheet komoditas
+    const sheetFetches = KOMODITAS.map(k =>
+      fetchCSV(k.sheet).then(rows => parseDetailCoords(rows, k.key)).catch(() => [])
+    );
+    const allPoints = await Promise.all(sheetFetches);
+    detailPoints = allPoints.flat();
+
+    renderDetailMarkers();
 
     // Hide loading
     document.getElementById('loadingOverlay').style.opacity = '0';
     setTimeout(() => document.getElementById('loadingOverlay').style.display = 'none', 300);
 
   } catch (err) {
-    console.error('Error loading data:', err);
+    console.error('Error:', err);
     document.getElementById('loadingOverlay').innerHTML = `
       <div class="text-center text-danger">
         <i class="bi bi-exclamation-triangle-fill fs-1"></i>
         <div class="mt-2 fw-bold">Gagal memuat data</div>
-        <div class="small text-muted mt-1">${err.message || 'Periksa koneksi internet Anda.'}</div>
+        <div class="small text-muted mt-1">${err.message || 'Periksa koneksi internet.'}</div>
         <button class="btn btn-sm btn-success mt-3" onclick="location.reload()">
           <i class="bi bi-arrow-clockwise me-1"></i>Coba Lagi
         </button>
